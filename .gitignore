@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+.ipynb_checkpoints/
+.DS_Store
+*.pdf
+models/
+*.safetensors
+*.gguf
+wandb/
+*_log.txt

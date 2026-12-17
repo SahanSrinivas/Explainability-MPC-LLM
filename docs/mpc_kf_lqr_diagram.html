@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MPC + Kalman filter + LQR block diagram</title>
+<meta name="claude:search" content="A block diagram of a model predictive control loop for a ventilated, heated barn: prediction model, DMC quadratic program, plant, and a Kalman filter state estimator closing the loop, with LQR shown as an offline verification path. Below the diagram, a comparison of three feedback variants (DMC bias, Kalman filter, extended Kalman filter with a re-identified model). Also called a control architecture or MPC loop schematic.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--ink:light-dark(#111,#eceef0);--mute:light-dark(#555a60,#a3a8ae);--box:light-dark(#f7f7f8,#1d1f22);--acc:#ff4f00;--line:light-dark(#c9ccd0,#34373b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Geist,system-ui,sans-serif;overflow-x:clip}
+main{max-width:1240px;margin:0 auto;padding:28px 20px 60px}
+h1{font-weight:500;font-size:clamp(28px,4vw,44px);line-height:1.08;margin:0 0 10px;max-width:22ch}
+.lede{color:var(--mute);max-width:70ch;margin:0 0 22px}
+figure{margin:0;background:var(--box);border:1px solid var(--line);border-radius:10px;padding:16px}
+svg{display:block;width:100%;height:auto}
+figcaption{color:var(--mute);font-size:14px;margin-top:10px}
+h2{font-weight:500;font-size:24px;margin:40px 0 12px}
+.rows{display:grid;gap:10px}
+.row{display:grid;grid-template-columns:minmax(0,170px) repeat(3,minmax(0,1fr));gap:14px;padding:14px 16px;background:var(--box);border:1px solid var(--line);border-radius:8px}
+.row.head{background:none;border:0;padding-block:0;color:var(--mute);font-size:14px}
+.row b{font-weight:600}
+.k{color:var(--acc);font-weight:600}
+p{max-width:72ch}
+@media(max-width:760px){.row{grid-template-columns:minmax(0,1fr)}.row.head{display:none}.row div[data-l]::before{content:attr(data-l) ": ";color:var(--mute)}}
+</style>
+</head>
+<body>
+<main>
+<h1>Kalman filter closes the loop; LQR checks the optimiser</h1>
+<p class="lede">The DMC loop for the barn. The estimator (orange) is where the three variants differ. LQR is not in the loop: it is the reference that the unconstrained DMC must reproduce.</p>
+
+<figure>
+<svg viewBox="0 0 1100 640" role="img" aria-label="MPC loop: prediction model feeds the DMC quadratic program, which sends input moves to the barn; measurements go through a Kalman filter that returns state and disturbance estimates to the prediction model. LQR is a dashed verification path beside the QP.">
+<defs>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+<marker id="ao" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#ff4f00"/></marker>
+</defs>
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+  <!-- boxes -->
+  <rect x="40" y="200" width="250" height="120" rx="6"/>
+  <rect x="360" y="200" width="270" height="120" rx="6"/>
+  <rect x="690" y="225" width="110" height="70" rx="6"/>
+  <rect x="860" y="200" width="190" height="120" rx="6" stroke-width="2.2"/>
+  <rect x="360" y="20" width="270" height="95" rx="6" stroke-dasharray="6 5"/>
+  <rect x="360" y="410" width="270" height="110" rx="6"/>
+  <rect x="700" y="410" width="350" height="140" rx="6" stroke="#ff4f00" stroke-width="2.4"/>
+  <circle cx="1075" cy="370" r="11"/>
+  <!-- forward path -->
+  <line x1="290" y1="260" x2="356" y2="260" marker-end="url(#ar)"/>
+  <line x1="630" y1="260" x2="686" y2="260" marker-end="url(#ar)"/>
+  <line x1="800" y1="260" x2="856" y2="260" marker-end="url(#ar)"/>
+  <!-- measured disturbance: to plant and feedforward to model -->
+  <line x1="925" y1="150" x2="925" y2="196" marker-end="url(#ar)"/>
+  <polyline points="925,150 165,150 165,196" marker-end="url(#ar)"/>
+  <!-- unmeasured disturbance -->
+  <line x1="1010" y1="150" x2="1010" y2="196" marker-end="url(#ar)" stroke-dasharray="4 4"/>
+  <!-- output, noise, measurement -->
+  <polyline points="1050,260 1075,260 1075,355" marker-end="url(#ar)"/>
+  <line x1="1075" y1="345" x2="1075" y2="345"/>
+  <polyline points="1075,381 1075,480 1054,480" marker-end="url(#ar)"/>
+  <!-- u(k) to estimator -->
+  <line x1="745" y1="295" x2="745" y2="406" marker-end="url(#ar)"/>
+  <!-- QP to explanation log -->
+  <line x1="495" y1="320" x2="495" y2="406" marker-end="url(#ar)"/>
+  <!-- LQR verification -->
+  <line x1="495" y1="196" x2="495" y2="119" marker-end="url(#ar)" stroke-dasharray="6 5"/>
+  <polyline points="165,200 165,67 356,67" marker-end="url(#ar)" stroke-dasharray="6 5"/>
+</g>
+<g fill="none" stroke="#ff4f00" stroke-width="2">
+  <!-- estimates back to the model, and disturbance estimate to the log -->
+  <polyline points="700,530 120,530 120,324" marker-end="url(#ao)"/>
+  <line x1="700" y1="465" x2="634" y2="465" marker-end="url(#ao)"/>
+</g>
+<text x="1064" y="358" font-size="12" fill="currentColor">+</text>
+
+<g fill="currentColor" font-size="13" font-family="Geist,system-ui,sans-serif">
+  <text x="165" y="226" text-anchor="middle" font-size="15" font-weight="600">Prediction model</text>
+  <text x="165" y="250" text-anchor="middle">Y_free = M·Ỹ + Sᵈ·Δd</text>
+  <text x="165" y="272" text-anchor="middle">Sᵘ fixed FSR (A, B)</text>
+  <text x="165" y="292" text-anchor="middle">or re-identified by autograd (C)</text>
+
+  <text x="495" y="226" text-anchor="middle" font-size="15" font-weight="600">DMC quadratic program</text>
+  <text x="495" y="250" text-anchor="middle">min moves + fan target + heater cost</text>
+  <text x="495" y="270" text-anchor="middle">+ priority soft limits (c, T)</text>
+  <text x="495" y="292" text-anchor="middle">s.t. 0 ≤ u ≤ 100 %, |Δu| ≤ 25 %</text>
+
+  <text x="745" y="255" text-anchor="middle" font-weight="600">u(k) =</text>
+  <text x="745" y="275" text-anchor="middle">u(k−1)+Δu</text>
+
+  <text x="955" y="238" text-anchor="middle" font-size="15" font-weight="600">Barn</text>
+  <text x="955" y="262" text-anchor="middle">PyTorch plant</text>
+  <text x="955" y="284" text-anchor="middle">states c, T</text>
+  <text x="955" y="304" text-anchor="middle">MVs fan u₁, heater u₂</text>
+
+  <text x="495" y="46" text-anchor="middle" font-size="15" font-weight="600">LQR (verification only)</text>
+  <text x="495" y="70" text-anchor="middle">same model, no constraints</text>
+  <text x="495" y="92" text-anchor="middle">Riccati gain K: Δu = −K·ξ</text>
+
+  <text x="495" y="436" text-anchor="middle" font-size="15" font-weight="600">Explanation log</text>
+  <text x="495" y="460" text-anchor="middle">active set · multipliers λ</text>
+  <text x="495" y="480" text-anchor="middle">slacks ε · cost terms</text>
+  <text x="495" y="500" text-anchor="middle">→ facts for the LoRA agent</text>
+
+  <text x="875" y="436" text-anchor="middle" font-size="15" font-weight="600" fill="#ff4f00">State estimator</text>
+  <text x="720" y="462">A  DMC bias  e = yₘ − y₀</text>
+  <text x="720" y="484">B  Kalman filter on the FSR state</text>
+  <text x="720" y="506">C  extended Kalman filter on the barn model</text>
+  <text x="720" y="530" fill="#ff4f00">out: x̂  and  ŵ = [q̂ₓ, ÛAₓ]</text>
+
+  <!-- arrow labels -->
+  <text x="323" y="250" text-anchor="middle">Y_free, Sᵘ</text>
+  <text x="658" y="250" text-anchor="middle">Δu</text>
+  <text x="830" y="250" text-anchor="middle">u₁, u₂</text>
+  <text x="545" y="142">measured d: T_out, N cows (feedforward)</text>
+  <text x="1018" y="142" text-anchor="middle">hidden w</text>
+  <text x="1018" y="178" font-size="11" fill="currentColor">q_x, UA_x</text>
+  <text x="1092" y="336" text-anchor="end" font-size="11">noise v</text>
+  <text x="1090" y="420" text-anchor="end">yₘ = [c, T]</text>
+  <text x="755" y="360">u(k)</text>
+  <text x="505" y="370">why this move</text>
+  <text x="505" y="168">first move must match</text>
+  <text x="505" y="184">(check 3b-2)</text>
+  <text x="180" y="58">same FSR</text>
+  <text x="410" y="553" fill="#ff4f00">x̂ (state), ŵ (disturbances): replaces the plain bias</text>
+  <text x="640" y="458" font-size="11" fill="#ff4f00">ŵ</text>
+</g>
+<!-- noise into sum -->
+<line x1="1075" y1="322" x2="1075" y2="322" stroke="currentColor"/>
+</svg>
+<figcaption>One sample every 60 s: measure y, estimate the state and hidden disturbances, predict with the inputs held, solve the QP, apply the first move only, repeat. LQR (dashed) never drives the plant.</figcaption>
+</figure>
+
+<h2>What changes between the three variants</h2>
+<div class="rows">
+  <div class="row head"><div></div><div>A · fixed model + bias</div><div>B · fixed model + Kalman filter</div><div>C · re-identified model + EKF</div></div>
+  <div class="row"><b>Estimator</b><div data-l="A">bias e = yₘ − y₀ on every prediction ([K2])</div><div data-l="B">Kalman filter on the step-response state ([K3] p. 19)</div><div data-l="C">extended Kalman filter on the physical model</div></div>
+  <div class="row"><b>Model error assumed</b><div data-l="A">a constant step on the output</div><div data-l="B">random-walk CO₂ source q_x and heat loss UA_x</div><div data-l="C">same, inside the nonlinear model</div></div>
+  <div class="row"><b>Prediction model</b><div data-l="A">one step-response model, nominal point</div><div data-l="B">same fixed model</div><div data-l="C">rebuilt each sample: virtual step test by autograd</div></div>
+  <div class="row"><b>Noise</b><div data-l="A">passes straight to the moves</div><div data-l="B">filtered (R = 15 ppm, 0.1 °C)</div><div data-l="C">filtered</div></div>
+  <div class="row"><b>Gives the agent</b><div data-l="A">only “the model was off by e”</div><div data-l="B"><span class="k">“extra CO₂ source ≈ 0.001 m³/s”</span></div><div data-l="C">the same, plus the true local gain</div></div>
+</div>
+
+<h2>Where LQR fits</h2>
+<p>LQR is the same quadratic cost with no constraints and an infinite horizon, solved once by the Riccati equation. With no active limits and m = p → ∞, the first DMC move must equal the LQR move on the same model. Check 3b-2 tests exactly that. LQR cannot drive this barn on its own: the problem is limits (T ≥ 0, CO₂ ≤ 3000, actuators 0–100 %), and LQR would push straight through them. A Kalman filter plus LQR is LQG; a Kalman filter plus constrained DMC is what this loop is.</p>
+</main>
+</body>
+</html>

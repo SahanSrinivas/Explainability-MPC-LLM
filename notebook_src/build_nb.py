@@ -480,6 +480,8 @@ import step3s_cells
 cells.extend(step3s_cells.cells())
 import step4_cells
 cells.extend(step4_cells.cells())
+import step5_cells
+cells.extend(step5_cells.cells())
 
 nb = new_notebook(cells=cells, metadata={"kernelspec": {"name": "barn-apc-py312", "display_name": "barn-apc (Python 3.12 venv)", "language": "python"}})
 nbf.write(nb, OUT)

@@ -8,3 +8,4 @@ models/
 *.gguf
 wandb/
 *_log.txt
+results/dataset/

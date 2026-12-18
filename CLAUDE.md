@@ -34,13 +34,18 @@ The baseline is Skogestad's advanced regulatory control (ARC: PI controllers plu
 
 | Path | What it is |
 |---|---|
-| `barn_mpc_explainability.ipynb` | **The deliverable.** One notebook containing Steps 1–4, fully executed (74 cells). |
+| `barn_mpc_explainability.ipynb` | **The deliverable.** Currently 74 cells (Steps 1–4, fully executed). `notebook_src/build_nb.py` now generates 80 cells (adds Step 5); the committed `.ipynb` still shows Steps 1–4 because we didn't want to drop the ~25–40 min of executed outputs for Steps 1–4. **To refresh:** `python run_nb.py barn_mpc_explainability.ipynb` (allow ~40 min). |
 | `notebook_src/build_nb.py` + `step*_cells.py` | **Source of the notebook.** Edit these, then rebuild with `python notebook_src/build_nb.py out.ipynb`. The builder reproduces every cell source of the notebook exactly (verified). |
-| `seeds_study.py` | 20-noise-seed study, run in parallel. It **executes the notebook's own definitions**: it parses the code cells and keeps imports, defs, classes and an allow-list of constants, so there is no copied code. `build_namespace()` is reusable; Step 4 uses it. |
+| `seeds_study.py` | 20-noise-seed study, run in parallel. It **executes the notebook's own definitions**: it parses the code cells and keeps imports, defs, classes and an allow-list of constants, so there is no copied code. `build_namespace()` is reusable; Step 4 and `scenarios.py` reuse it. |
 | `seeds_simc.py` | The same study for ARC with [N]'s SIMC tunings. |
 | `fan_travel_check.py` | Compares fan wear on the actual fan position (corrects an earlier wrong claim). |
+| `scenarios.py` | Step 5a scenario generator: random seeded scenarios (T_out, N, hidden events), DMC C run, explanation records, written per scenario to `results/dataset/records_*.jsonl`; 80/10/10 split-by-scenario; hidden-event scenarios go to OOD. |
+| `format_chat.py` | Builds chat-messages JSONL (`train/val/test/ood.jsonl`) from the per-scenario records. The model input is the solver facts **without** `effects`, `primary_cause_*` and `true_hidden`; those stay hidden for the scorer. |
+| `score.py` | Faithfulness scorer, **fixed before training**. Scores JSON parse, direction, primary cause, limit-set F1, zig-zag, numbers (every number in the text within tolerance of a record value), hallucination counts. Sanity: scores the template explanations at 100 % on all binaries. |
+| `scoreboard.py` | Runs variants: trivial baseline (training-set mode), base model zero-shot, base + few-shot, base + LoRA. Writes `results/step5/scoreboard.csv` and per-variant predictions. |
+| `train_runpod.py` + `RUNPOD.md` | Step 5b: QLoRA Qwen2.5-7B-Instruct on a rented RTX 4090. **Not run yet.** |
 | `run_nb.py` | Executes a notebook headless with kernel `barn-apc-py312`. |
-| `results/` | `seeds_case_IIB*.csv` (seed study) and `explanations_C.jsonl` (736 Step 4 explanation records). |
+| `results/` | `seeds_case_IIB*.csv` (seed study), `explanations_C.jsonl` (736 Step 4 records), `dataset/` (Step 5 training data), `step5/scoreboard.csv` and predictions. |
 | `docs/mpc_kf_lqr_diagram.html` | Block diagram of MPC + Kalman + LQR. |
 
 ## Setup (macOS, Apple silicon)
@@ -49,8 +54,14 @@ The baseline is Skogestad's advanced regulatory control (ARC: PI controllers plu
 python3.12 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt           # quadprog needs Xcode command-line tools if no wheel exists
 python -m ipykernel install --user --name barn-apc-py312   # the notebook and run_nb.py use this kernel name
-python notebook_src/build_nb.py /tmp/check.ipynb           # quick sanity check: must print "wrote ... 74 cells"
+python notebook_src/build_nb.py /tmp/check.ipynb           # quick sanity check: must print "wrote ... 80 cells"
+
+# Step 5a adds (on top of the above):
+pip install mlx-lm                        # Apple-silicon LoRA runner
+# the model is downloaded by `scoreboard.py` on first use: ~290 MB
 ```
+
+**Python 3.12 on macOS 26:** the Homebrew python@3.12 build 3.12.13_4 ships a broken `pyexpat` (see `brew upgrade python@3.12 → 3.12.16` to fix). Python 3.13 universal binary at `/usr/local/bin/python3.13` works with the pinned requirements as a drop-in if 3.12 is not available. The notebook was built with Python 3.13 in this project's `.venv/`; its kernel metadata still says `barn-apc-py312` because the notebook is not re-executed inside Step 5 — the Step 5 cells only read result files.
 
 **Re-executing the whole notebook takes about 25–40 min** (the Step 3b EKF runs and Step 4 recording dominate). The seed studies take hours on one core. Don't rerun them unless a step needs it; read the CSVs instead.
 
@@ -76,6 +87,15 @@ python notebook_src/build_nb.py /tmp/check.ipynb           # quick sanity check:
    - A template explainer turns this into ground-truth sentences.
    - Checks 4-1 (reproducibility), 4-2 (multiplier = cost sensitivity) and 4-3 (removing a limit lowers the cost) all pass.
    - **Causes are attributed on where the plan takes the input (end of the control horizon), not on the first move.** When the limits cannot all be met, each soft constraint is penalised on its worst point over the horizon and the move penalty is tiny (1e-4). Many move orders then cost the same, so the first move is close to arbitrary. These "zig-zag" plans explain C's fan reversals. The explainer flags them.
+7. **Step 5a — dataset + 0.5B pipeline proof on the Mac:**
+   - 7958 explanation records across 35 random scenarios (24 in-distribution + 11 OOD with hidden events; one OOD scenario timed out on an ill-conditioned QP and was dropped). Split-by-scenario: train 4099 / val 303 / test 326 / OOD 3230. Written to `results/dataset/`.
+   - `score.py` metrics are **fixed before training**. Sanity: the scorer scores the template explanations at 100 % on all binaries and 0 hallucinations (PASS).
+   - LoRA of `mlx-community/Qwen2.5-0.5B-Instruct-4bit` (rank 8, 8 layers, 500 iters, batch 2, lr 1e-4, `--mask-prompt`): val loss 2.15 → 0.026 in ~17 min on the MacBook.
+   - **Scoreboard (`results/step5/scoreboard.csv`):**
+     - Base 0.5B zero-shot: cannot do the task (`json_ok` ≈ 0.09, every other binary ≈ 0).
+     - Two-shot prompt: JSON parses, but direction and cause are still near zero.
+     - LoRA beats the trivial baseline on every metric **except** `numbers_ok`: on test, cause_fan 0.09 → **0.55**, limits_held F1 0.01 → **0.99**, hidden_cows 0.00 → **0.99**, halluc_limits 0.23 → **0.01**. `numbers_ok` is 0.24: the 0.5B model occasionally rounds a number or drops a trailing sentence. This is the main thing Step 5b (7 B) should fix.
+   - Step 5b files are written but **not run**: `train_runpod.py`, `RUNPOD.md`.
 
 ## Lessons (mistakes made and caught; don't repeat them)
 

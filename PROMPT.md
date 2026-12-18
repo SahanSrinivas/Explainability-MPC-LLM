@@ -1,65 +1,65 @@
-# PROMPT.md — next session: Step 5a (dataset + local LoRA pipeline on the Mac)
+# PROMPT.md — next session: Step 5b (QLoRA Qwen2.5-7B-Instruct on RunPod)
 
 Paste this into the next Claude Code session, or tell it to "read CLAUDE.md and PROMPT.md and continue".
 
 ---
 
-You are continuing the explainable-MPC project. **Read `CLAUDE.md` fully first.** Follow its working rules: step by step, no invented numbers, checks fixed before running, honest PASS/FAIL. Steps 1–4 are done. This session does **Step 5a on the author's MacBook (Apple silicon, no NVIDIA GPU)**: build the training dataset and prove the whole LoRA pipeline end to end with **Qwen2.5-0.5B-Instruct**. The real 7B run (Qwen2.5-7B-Instruct, QLoRA on a rented RunPod RTX 4090) is Step 5b, in a later session.
+You are continuing the explainable-MPC project. **Read `CLAUDE.md` fully first.** Follow its working rules: step by step, no invented numbers, checks fixed before running, honest PASS/FAIL. Steps 1–5a are done; the Step 5a scoreboard on a MacBook with Qwen2.5-0.5B is in `results/step5/scoreboard.csv`. This session runs **Step 5b on a rented RunPod RTX 4090: QLoRA Qwen2.5-7B-Instruct on the same JSONL files**.
 
-## 0. Set up and sanity-check (no long runs)
-- Do the setup in `CLAUDE.md`. Rebuild the notebook into a temporary file and confirm it has 74 cells.
-- Load `results/explanations_C.jsonl` and print one record, its `facts` and its `explanation`, to get familiar with the format.
-- Time one DMC C run: `run_dmc(N_IIB, "ekf", ..., record=True)`, using `seeds_study.build_namespace()`. This tells you the Mac's speed. On Windows it took about 3 min for Case IIB plus the hidden-disturbance scenario.
+## 0. Preconditions
 
-## 1. Scenario generator → more explanation records
-Goal: **5–10k records**. One Case IIB run gives about 540 records.
-- Write `scenarios.py`. Each scenario is a random `scenario(t)` function, seeded and reproducible:
-  - **T_out profile:** random steps within [−40, 15] °C, holding 1000–6000 s each.
-  - **Cow count:** N in [60, 100].
-  - **Hidden events:** 0–2 per scenario, with random onset and size. Event types are a hidden CO₂ source `q_x` (like "sick cows") and an extra heat loss `UA_x` (like "door open").
-  - **Noise:** 15 ppm / 0.1 °C, with a random noise seed.
-- Reuse `record()`, `events()`, `facts()` and `explain_text()` from the notebook's Step 4. Get them from `build_namespace()` (extend `KEEP_NAMES` if needed); **don't copy code**.
-- Run the scenarios in parallel (`multiprocessing.Pool`, one torch thread per worker). Write `results/dataset/records_*.jsonl`. Log each scenario's parameters next to its records.
-- **Split by scenario, never by record, to avoid leakage.** Use 80/10/10. Also hold out one condition entirely as an out-of-distribution test: suggest scenarios containing a T_out level below −35 °C, or a hidden event type, and ask the author which.
+- The chat-messages dataset exists at `results/dataset/{train,val,test,ood}.jsonl` (4099 / 303 / 326 / 3230 examples). Do not regenerate.
+- The scorer is fixed at `score.py`. **Do not change its metrics or thresholds** — the whole point is that Step 5a's `numbers_ok ≈ 0.24` be comparable with Step 5b's result.
+- `train_runpod.py` and `RUNPOD.md` are written and reviewed. Read `RUNPOD.md` end to end.
 
-## 2. Training format (agree this with the author before building)
-- **Recommended default:**
-  - **Model input:** the solver facts only. Use the record **without** `effects`, `primary_cause_*` and `true_hidden`.
-  - **Target:** a short JSON fact block (direction, primary cause, held and relaxed limits, zig-zag flag, hidden disturbance), then the explanation sentences.
-  - **Why:** the agent must *infer* the cause from multipliers and the plan, and the withheld what-if effects stay as hidden ground truth. That is what makes the faithfulness test meaningful.
-- Use the chat-messages JSONL format (`{"messages":[system,user,assistant]}`) so the same files work with `mlx-lm` on the Mac and with HF TRL/PEFT or Unsloth on RunPod.
-- Optional, later: paraphrase the template sentences for variety. Keep the JSON fact block unchanged.
+## 1. Launch the pod (author action, not the agent's)
 
-## 3. Scoring script (`score.py`), written before any training
-Fix these metrics and thresholds before training:
-- the JSON block parses
-- direction is correct (fan and heater)
-- the primary cause is correct (the core faithfulness metric)
-- the held and relaxed limit sets are correct (F1)
-- the zig-zag flag is correct
-- every number quoted in the text is within tolerance of the record (no invented numbers)
-- hallucination rate: limits or disturbances named that are not in the facts
+- Pick a single RTX 4090 24 GB, Community Cloud, PyTorch template (see RUNPOD.md for exact strings).
+- **Verify the current $/h price before you commit.** Do not quote older estimates.
+- SSH into the pod; upload `results/dataset/`, `train_runpod.py`, `format_chat.py`, `score.py`.
 
-Run it on the template explanations themselves; they must score 100 % (a sanity check on the scorer).
+## 2. Train
 
-## 4. Local LoRA with Qwen2.5-0.5B-Instruct (pipeline proof, not the article result)
-- Use `mlx-lm` (`pip install mlx-lm`; `mlx_lm.lora`) on Apple silicon. Settings: rank 8–16, about 1 epoch on a subset.
-- Score three things on the validation split: (a) the base model with a few-shot prompt, (b) base + LoRA, and (c) a trivial baseline (always predict the most common cause).
-- **Expected outcome:** the 0.5B model may be weak. The goal is a working pipeline and a scoreboard, **not** a good number. Report honestly.
-- Save adapters under `models/` (git-ignored); don't commit weights.
+```bash
+pip install -U "torch>=2.4" transformers trl peft accelerate bitsandbytes datasets
+python train_runpod.py \
+  --model Qwen/Qwen2.5-7B-Instruct \
+  --train results/dataset/train.jsonl \
+  --val   results/dataset/val.jsonl \
+  --out   models/lora_7b \
+  --epochs 2 --batch-size 2 --grad-accum 8 \
+  --lora-rank 16 --learning-rate 2e-4 --max-seq-length 1800
+```
 
-## 5. Prepare Step 5b (RunPod), without running it
-- Write `train_runpod.py` (TRL + PEFT QLoRA, or Unsloth) for **Qwen2.5-7B-Instruct**: 4-bit, r = 16, 2–3 epochs, reading the same JSONL.
-- Write a short `RUNPOD.md`: GPU choice (RTX 4090 24 GB is enough for QLoRA 7B), template, commands, and an estimated time and cost from the token count. Include **"stop the pod when done"**.
-- **Check current RunPod prices before quoting them.** Earlier estimates (about $0.35–0.70/h for a 4090, about $2–4 per training run) were not verified.
+Watch the first 25-step log: if `tokens/s < 1200` the time estimate (≈ 2 h) will slip; drop `max_seq_length` to 1500 (p95 is 1590) or switch to Unsloth before letting it run for hours.
 
-## Done means
-- The dataset files and split exist, and their counts are reported.
-- `score.py` passes its sanity check.
-- The 0.5B scoreboard is in a new **Step 5** section of the notebook. Add it through `notebook_src/` (a new `step5_cells.py` plus one line in `build_nb.py`). Its cells only read result files; no long runs inside the notebook.
-- `CLAUDE.md` status and `PROMPT.md` are updated for Step 5b. Commit.
+## 3. Pull the adapter back; score locally
 
-## Open decisions to ask the author about (don't decide them silently)
-1. Which condition to hold out as the out-of-distribution test.
-2. Whether the agent sees the what-if effects in its input (default: **no**).
-3. Whether to add some runs from DMC A/B, whose wrong-model moves make interesting explanations (default: C only for now).
+```bash
+# on the pod
+tar czf lora_7b.tar.gz -C models lora_7b && scp -P <PORT> lora_7b.tar.gz <mac>:~/project/
+
+# on the Mac
+mkdir -p models && tar xzf lora_7b.tar.gz -C models
+python scoreboard.py \
+  --base-model mlx-community/Qwen2.5-7B-Instruct-4bit \
+  --adapter-path models/lora_7b \
+  --variants lora --splits val test ood --limit 150
+```
+
+Caveat: HF-trained adapters are usually usable with the mlx-community 4-bit base **but it is not guaranteed**. If scores look nothing like the pod's eval loss implied, rescore on the pod against the full bf16 base and copy the predictions back; `score.py predict` will do the metrics.
+
+## 4. Done means
+
+- `models/lora_7b/adapter_model.safetensors` saved; weights not committed (git-ignored).
+- `results/step5/scoreboard.csv` has a new row `variant=lora_7b` for val / test / OOD, printed next to the Step 5a 0.5B row.
+- **`numbers_ok` on test is above Step 5a's 0.24.** If it is not, say so and investigate — do not move the metric.
+- Short Step 5b addendum appended to `notebook_src/step5_cells.py`'s summary (no new cells unless a result needs a plot).
+- `CLAUDE.md` updated with the Step 5b result; `PROMPT.md` updated for Step 6 (the Medium article write-up).
+- Pod **stopped** (see RUNPOD.md checklist).
+
+## Open decisions (ask before deciding silently)
+
+1. Whether to also include a few paraphrased copies of each template explanation in the 7B training set (JSON block unchanged), to make the model less brittle on numbers. Default: **no** for Step 5b; keep the 0.5B / 7B comparison apples-to-apples.
+2. Whether to train on DMC A/B records too (now: C only). Default: **no** for Step 5b, same reason.
+3. Whether to expose `effects` to the model (currently hidden). Default: **no**. The faithfulness test only works while the what-if ground truth stays hidden.

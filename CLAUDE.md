@@ -88,14 +88,21 @@ pip install mlx-lm                        # Apple-silicon LoRA runner
    - Checks 4-1 (reproducibility), 4-2 (multiplier = cost sensitivity) and 4-3 (removing a limit lowers the cost) all pass.
    - **Causes are attributed on where the plan takes the input (end of the control horizon), not on the first move.** When the limits cannot all be met, each soft constraint is penalised on its worst point over the horizon and the move penalty is tiny (1e-4). Many move orders then cost the same, so the first move is close to arbitrary. These "zig-zag" plans explain C's fan reversals. The explainer flags them.
 7. **Step 5a — dataset + 0.5B pipeline proof on the Mac:**
-   - 7958 explanation records across 35 random scenarios (24 in-distribution + 11 OOD with hidden events; one OOD scenario timed out on an ill-conditioned QP and was dropped). Split-by-scenario: train 4099 / val 303 / test 326 / OOD 3230. Written to `results/dataset/`.
+   - 7958 explanation records across 35 random scenarios (24 in-distribution + 11 OOD with hidden events; one OOD scenario timed out on an ill-conditioned QP and was dropped). Split-by-scenario: train 4099 / val 303 / test 326 / OOD 3230. Written to `results/dataset/` (git-ignored; regenerate with `scenarios.py --meta-seed 42`).
    - `score.py` metrics are **fixed before training**. Sanity: the scorer scores the template explanations at 100 % on all binaries and 0 hallucinations (PASS).
    - LoRA of `mlx-community/Qwen2.5-0.5B-Instruct-4bit` (rank 8, 8 layers, 500 iters, batch 2, lr 1e-4, `--mask-prompt`): val loss 2.15 → 0.026 in ~17 min on the MacBook.
-   - **Scoreboard (`results/step5/scoreboard.csv`):**
-     - Base 0.5B zero-shot: cannot do the task (`json_ok` ≈ 0.09, every other binary ≈ 0).
-     - Two-shot prompt: JSON parses, but direction and cause are still near zero.
-     - LoRA beats the trivial baseline on every metric **except** `numbers_ok`: on test, cause_fan 0.09 → **0.55**, limits_held F1 0.01 → **0.99**, hidden_cows 0.00 → **0.99**, halluc_limits 0.23 → **0.01**. `numbers_ok` is 0.24: the 0.5B model occasionally rounds a number or drops a trailing sentence. This is the main thing Step 5b (7 B) should fix.
-   - Step 5b files are written but **not run**: `train_runpod.py`, `RUNPOD.md`.
+   - Scoreboard shows the 0.5B beats the trivial baseline on every metric except `numbers_ok`; the 0.5B's `numbers_ok` on test/ood is 0.33/0.30 (it rounds decimals and drops trailing sentences).
+8. **Step 5b — 7B QLoRA on a RunPod RTX PRO 4000 Blackwell (24 GB, $0.90/h).**
+   - `Qwen/Qwen2.5-7B-Instruct` 4-bit, LoRA via TRL+PEFT rank 16, all 28 layers × 7 modules, 460 iters (2 epochs), batch 2 × grad-accum 8, lr 2e-4, `completion_only_loss=True`. Trainable 0.527 % (40 M / 7.66 B). Train loss 0.90 → 0.48, eval loss 0.516, token accuracy 0.81. **3 h 15 min total; ≈ $3**.
+   - Adapter published as a GitHub release asset: **https://github.com/SahanSrinivas/Explainability-MPC-LLM/releases/tag/step-5b-adapter**.
+   - `convert_hf_lora_to_mlx.py` converts the HF-PEFT adapter to mlx-lm format (transposes `lora_A`/`lora_B`, qualifies module names as `self_attn.q_proj` etc., sets `num_layers=28`), so the Mac can score it against the 4-bit MLX base without downloading 15 GB of bf16 base.
+   - **Scoreboard result (100 examples / split), committed to `results/step5/scoreboard.csv`:**
+     - `numbers_ok`: 0.5B → 7B jumps **0.66 → 0.93 (val)**, **0.33 → 0.56 (test)**, **0.30 → 0.46 (ood)**. This is the 7B's main win.
+     - `dir_fan`, `dir_heater`, `limits_held F1`, `limits_relaxed F1` all **saturate at 1.00** for the 7B on every split.
+     - `cause_fan`: 7B > 0.5B on val (**0.87 vs 0.75**) and test (0.70 = 0.70), **but 0.5B > 7B on ood (0.95 vs 0.90)**. Reported as-is.
+     - `hidden_UAx` on ood: 0.5B 0.92 > 7B 0.82. Also reported as-is.
+     - Both LoRAs crush the baseline everywhere that matters: limits F1 (0.01 → 1.00 on test), hidden cows (0.00 → 0.99), hallucinated limit names (0.34 → 0.01).
+   - The committed `barn_mpc_explainability.ipynb` is still at 74 cells (Steps 1-4, executed). `notebook_src/build_nb.py` now generates 80 cells including Step 5; refresh with `python run_nb.py barn_mpc_explainability.ipynb` (~40 min).
 
 ## Lessons (mistakes made and caught; don't repeat them)
 
